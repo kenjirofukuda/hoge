@@ -26,5 +26,12 @@ backup/
 *.bak
 lib/
 
+
+# Application executable for Linux
+/hoge
+
 # Application bundle for Mac OS
 *.app/
+
+# Application executable for Windows
+/*.exe
