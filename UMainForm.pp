@@ -6,9 +6,9 @@ interface
 
 uses
   Classes, SysUtils, Types, UGraphicDocument,
-  Forms, Controls, Menus, ExtCtrls, ComCtrls,
+  Forms, Controls, Menus, ExtCtrls, ComCtrls, Graphics,
   Dialogs, LCLIntf, ActnList, UGraphicEnvirons, UGraphicView, UGraphicCore,
-  UOptionsForm;
+  UOptionsForm, UDisplayFile;
 
 type
   { TMainForm }
@@ -94,8 +94,25 @@ type
     FDocument: TGraphicDocument;
     FGraphicDrawer: TGraphicDrawer;
     FGraphicView: TGraphicView;
+
+    { デバイス座標系グラフィックスREPL実験用フィールド }
+    FDisplayFile: TDisplayFile;
+    FGfxReceiver: TGfxReceiverThread;
+    FGfxTimer: TTimer;
+    FDeviceBitmap: TBitmap;
+    FDevicePaintBox: TPaintBox;
+    FFgColor: TColor;
+    FBgColor: TColor;
+    
     procedure DocumentChange(Sender: TObject);
     procedure UpdateMouseStatus(H, V: integer);
+
+    procedure ClearDeviceBitmap;
+    procedure EnsureDeviceBitmapSize;
+    procedure GfxTimerTick(Sender: TObject);
+    procedure DevicePaintBoxPaint(Sender: TObject);
+    procedure DevicePaintBoxResize(Sender: TObject);
+
   end;
 
 
@@ -129,11 +146,47 @@ begin
     AnchorSideRight.Side := asrBottom;
     AnchorSideBottom.Control := StatusBar;
     Anchors := [akTop, akLeft, akRight, akBottom];
-    Visible := True;
+    Visible := False;
     Parent := Self;
     OnMouseMove := @GraphicViewMouseMove;
     OnResize := @GraphicViewResize; // override HandleResize
   end;
+
+  { デバイス座標系グラフィックスREPL実験の初期化 }
+  FFgColor := clWhite;
+  FBgColor := GraphicEnvirons.BackgroundColor.Value;
+
+  FDeviceBitmap := TBitmap.Create;
+  FDeviceBitmap.PixelFormat := pf24bit;
+
+  FDevicePaintBox := TPaintBox.Create(Self);
+  with FDevicePaintBox do
+  begin
+    AnchorSideLeft.Control := Self;
+    AnchorSideTop.Control := Self;
+    AnchorSideRight.Control := Self;
+    AnchorSideRight.Side := asrBottom;
+    AnchorSideBottom.Control := StatusBar;
+    Anchors := [akTop, akLeft, akRight, akBottom];
+    Visible := True;
+    Parent := Self;
+    OnPaint := @DevicePaintBoxPaint;
+    OnResize := @DevicePaintBoxResize;
+    OnMouseMove := @GraphicViewMouseMove;
+  end;
+
+  EnsureDeviceBitmapSize;
+  ClearDeviceBitmap;
+
+  FDisplayFile := TDisplayFile.Create;
+  FGfxReceiver := TGfxReceiverThread.Create(FDisplayFile, GFX_LISTEN_PORT);
+  FGfxReceiver.Start;
+
+  FGfxTimer := TTimer.Create(Self);
+  FGfxTimer.Interval := 16; // 16ms 間隔で未描画レコードを消化
+  FGfxTimer.OnTimer := @GfxTimerTick;
+  FGfxTimer.Enabled := True;
+  
   {$IFNDEF DARWIN}
   UndoAction.ShortCut := ShortCut(VK_Z, [ssCtrl]);
   RedoAction.ShortCut := ShortCut(VK_Z, [ssShift, ssCtrl]);
@@ -148,6 +201,20 @@ end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
 begin
+  if FGfxTimer <> nil then
+    FGfxTimer.Enabled := False;
+
+  if FGfxReceiver <> nil then
+  begin
+    FGfxReceiver.Terminate;
+    FGfxReceiver.StopServer;
+    FGfxReceiver.WaitFor;
+    FreeAndNil(FGfxReceiver);
+  end;
+
+  FreeAndNil(FDisplayFile);
+  FreeAndNil(FDeviceBitmap);
+  
   FDocument.SaveToDefault;
   FreeAndNil(FGraphicDrawer);
   FreeAndNil(FDocument);
@@ -325,5 +392,118 @@ begin
   FGraphicView.Invalidate;
 end;
 
+procedure TMainForm.ClearDeviceBitmap;
+begin
+  if FDeviceBitmap = nil then
+    Exit;
+  FDeviceBitmap.Canvas.Brush.Style := bsSolid;
+  //FDeviceBitmap.Canvas.Brush.Color := FBgColor;
+  FDeviceBitmap.Canvas.Brush.Color := clBlack;
+  FDeviceBitmap.Canvas.FillRect(0, 0, FDeviceBitmap.Width, FDeviceBitmap.Height);
+end;
+
+procedure TMainForm.EnsureDeviceBitmapSize;
+var
+  W, H: Integer;
+  OldBmp: TBitmap;
+begin
+  if (FDeviceBitmap = nil) or (FDevicePaintBox = nil) then
+    Exit;
+  W := FDevicePaintBox.ClientWidth;
+  H := FDevicePaintBox.ClientHeight;
+  if W <= 0 then W := 1;
+  if H <= 0 then H := 1;
+
+  if (FDeviceBitmap.Width <> W) or (FDeviceBitmap.Height <> H) then
+  begin
+    OldBmp := TBitmap.Create;
+    try
+      OldBmp.Assign(FDeviceBitmap);
+      FDeviceBitmap.SetSize(W, H);
+      ClearDeviceBitmap;
+      FDeviceBitmap.Canvas.Draw(0, 0, OldBmp);
+    finally
+      OldBmp.Free;
+    end;
+  end;
+end;
+
+procedure TMainForm.GfxTimerTick(Sender: TObject);
+const
+  RECORDS_PER_TICK = 32; // 1回の16msティックで描画するレコード数（描画過程が視認できる速度）
+var
+  Pending: TDisplayRecordArray;
+  NeedClear, theUpdated: Boolean;
+  i, j, PtCount: Integer;
+  Rec: TDisplayRecord;
+begin
+  if FDisplayFile = nil then
+    Exit;
+
+  Pending := FDisplayFile.FetchPendingRecords(RECORDS_PER_TICK, NeedClear);
+  theUpdated := False;
+
+  if NeedClear then
+  begin
+    ClearDeviceBitmap;
+    theUpdated := True;
+  end;
+
+  if Length(Pending) > 0 then
+  begin
+    FDeviceBitmap.Canvas.Pen.Style := psSolid;
+    FDeviceBitmap.Canvas.Pen.Width := 1;
+    FDeviceBitmap.Canvas.Pen.Color := clOlive;
+    FDeviceBitmap.Canvas.Line(10, 20, 300, 400);
+    for i := 0 to High(Pending) do
+    begin
+      Rec := Pending[i];
+      case Rec.Kind of
+        dcColor:
+          begin
+            if Rec.Target = 'BG' then
+              FBgColor := Rec.Color
+            else
+              FFgColor := Rec.Color;
+          end;
+        dcLine:
+          begin
+            FDeviceBitmap.Canvas.Pen.Color := FFgColor;
+            PtCount := Length(Rec.Coords) div 2;
+            if PtCount >= 2 then
+            begin
+              FDeviceBitmap.Canvas.MoveTo(Rec.Coords[0], Rec.Coords[1]);
+              for j := 1 to PtCount - 1 do
+                FDeviceBitmap.Canvas.LineTo(Rec.Coords[j * 2], Rec.Coords[j * 2 + 1]);
+            end;
+          end;
+      end;
+    end;
+    theUpdated := True;
+  end;
+
+  if theUpdated and (FDevicePaintBox <> nil) then
+  begin
+    FDevicePaintBox.Invalidate;
+    FDevicePaintBox.Update;
+  end;
+end;
+
+procedure TMainForm.DevicePaintBoxPaint(Sender: TObject);
+begin
+  if (FDeviceBitmap <> nil) and (FDevicePaintBox <> nil) then
+    FDevicePaintBox.Canvas.Draw(0, 0, FDeviceBitmap);
+end;
+
+procedure TMainForm.DevicePaintBoxResize(Sender: TObject);
+begin
+  EnsureDeviceBitmapSize;
+  if FDevicePaintBox <> nil then
+  begin
+    FDevicePaintBox.Invalidate;
+    StatusBar.SimpleText := Format('W: %4d, H: %4d',
+      [FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight]);
+  end;
+end;
 
 end.

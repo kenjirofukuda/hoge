@@ -1,28 +1,29 @@
 object MainForm: TMainForm
   Left = 2363
-  Height = 530
+  Height = 662
   Top = 787
-  Width = 680
+  Width = 850
   Caption = 'Points View'
-  ClientHeight = 530
-  ClientWidth = 680
+  ClientHeight = 662
+  ClientWidth = 850
   Color = clNavy
+  DesignTimePPI = 120
   Menu = MainMenu
+  Position = poScreenCenter
+  LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
   OnDestroy = FormDestroy
-  Position = poScreenCenter
-  LCLVersion = '3.0.0.3'
   object StatusBar: TStatusBar
     Left = 0
-    Height = 19
-    Top = 511
-    Width = 680
+    Height = 25
+    Top = 637
+    Width = 850
     Panels = <>
     ParentColor = False
   end
   object MainMenu: TMainMenu
-    Left = 536
-    Top = 16
+    Left = 670
+    Top = 20
     object EditMenu: TMenuItem
       Caption = 'Edit'
       object UndoMenuItem: TMenuItem
@@ -97,8 +98,8 @@ object MainForm: TMainForm
     end
   end
   object ActionList: TActionList
-    Left = 557
-    Top = 152
+    Left = 696
+    Top = 190
     object ShowAxisLineAction: TAction
       Category = 'Debug'
       Caption = 'Show Axis line'
@@ -125,9 +126,9 @@ object MainForm: TMainForm
     object SelectAllAction: TAction
       Category = 'Edit'
       Caption = 'Select All'
+      ShortCut = 4161
       OnExecute = SelectAllActionExecute
       OnUpdate = SelectAllActionUpdate
-      ShortCut = 4161
     end
     object DeselectAllAction: TAction
       Category = 'Edit'
@@ -138,16 +139,16 @@ object MainForm: TMainForm
     object UndoAction: TAction
       Category = 'Edit'
       Caption = 'Undo'
+      ShortCut = 4186
       OnExecute = UndoActionExecute
       OnUpdate = UndoActionUpdate
-      ShortCut = 4186
     end
     object RedoAction: TAction
       Category = 'Edit'
       Caption = 'Redo'
+      ShortCut = 12378
       OnExecute = RedoActionExecute
       OnUpdate = RedoActionUpdate
-      ShortCut = 12378
     end
     object InstallSampleGraphicsAction: TAction
       Category = 'Debug'

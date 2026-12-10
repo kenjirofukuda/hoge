@@ -18,7 +18,7 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <AutoIncrementBuild Value="True"/>
-      <BuildNr Value="6"/>
+      <BuildNr Value="8"/>
       <Attributes pvaDebug="True"/>
       <StringTable CompanyName="hoge Inc." ProductName="Hoge"/>
     </VersionInfo>
@@ -34,16 +34,13 @@
         <Mode0 Name="default"/>
       </Modes>
     </RunParams>
-    <RequiredPackages Count="3">
-      <Item>
-        <PackageName Value="BGRABitmapPack"/>
-      </Item>
-      <Item>
-        <PackageName Value="LCL"/>
-      </Item>
-      <Item>
+    <RequiredPackages Count="2">
+      <Item1>
         <PackageName Value="kf_worldview"/>
-      </Item>
+      </Item1>
+      <Item2>
+        <PackageName Value="LCL"/>
+      </Item2>
     </RequiredPackages>
     <Units Count="9">
       <Unit0>

@@ -84,7 +84,6 @@ procedure TGraphicView.HandlePaint(Sender: TObject);
 var
   GraphicDrawer: TGraphicDrawer;
 begin
-
   Canvas.Brush.Color := GraphicEnvirons.BackgroundColor.Value;
   Canvas.Clear;
   if not Assigned(FWorldDrawer) then
