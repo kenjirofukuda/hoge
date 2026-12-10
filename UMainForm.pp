@@ -180,8 +180,9 @@ begin
 
   FDisplayFile := TDisplayFile.Create;
   FGfxReceiver := TGfxReceiverThread.Create(FDisplayFile, GFX_LISTEN_PORT);
+  FGfxReceiver.NotifyPortSize(FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight);
   FGfxReceiver.Start;
-
+  
   FGfxTimer := TTimer.Create(Self);
   FGfxTimer.Interval := 16; // 16ms 間隔で未描画レコードを消化
   FGfxTimer.OnTimer := @GfxTimerTick;
@@ -397,8 +398,8 @@ begin
   if FDeviceBitmap = nil then
     Exit;
   FDeviceBitmap.Canvas.Brush.Style := bsSolid;
-  //FDeviceBitmap.Canvas.Brush.Color := FBgColor;
-  FDeviceBitmap.Canvas.Brush.Color := clBlack;
+  FDeviceBitmap.Canvas.Brush.Color := FBgColor;
+  // FDeviceBitmap.Canvas.Brush.Color := clBlack;
   FDeviceBitmap.Canvas.FillRect(0, 0, FDeviceBitmap.Width, FDeviceBitmap.Height);
 end;
 
@@ -453,8 +454,6 @@ begin
   begin
     FDeviceBitmap.Canvas.Pen.Style := psSolid;
     FDeviceBitmap.Canvas.Pen.Width := 1;
-    FDeviceBitmap.Canvas.Pen.Color := clOlive;
-    FDeviceBitmap.Canvas.Line(10, 20, 300, 400);
     for i := 0 to High(Pending) do
     begin
       Rec := Pending[i];
@@ -500,6 +499,8 @@ begin
   EnsureDeviceBitmapSize;
   if FDevicePaintBox <> nil then
   begin
+    if FGfxReceiver <> nil then
+      FGfxReceiver.NotifyPortSize(FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight);
     FDevicePaintBox.Invalidate;
     StatusBar.SimpleText := Format('W: %4d, H: %4d',
       [FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight]);

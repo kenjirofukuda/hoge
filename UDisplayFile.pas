@@ -54,6 +54,7 @@ type
     property CurrentGeneration: LongInt read FCurrentGeneration;
   end;
 
+  // Generated: 2026-12-10T20:32:00+09:00
   {@abstract(TCPポートを待ち受け、受信した JSON Lines を TDisplayFile へ格納する受信スレッド)}
   TGfxReceiverThread = class(TThread)
   private
@@ -61,16 +62,21 @@ type
     FDisplayFile: TDisplayFile;
     FPort: Word;
     FActiveStream: TSocketStream;
+    FStreamLock: TCriticalSection;
     FClientBuf: RawByteString;
+    FCurrentWidth: Integer;
+    FCurrentHeight: Integer;
 
     procedure OnClientConnect(Sender: TObject; Data: TSocketStream);
     procedure ProcessJsonLine(const ALine: string);
+    procedure WritePortSizeLocked;
   protected
     procedure Execute; override;
   public
     constructor Create(ADisplayFile: TDisplayFile; APort: Word = GFX_LISTEN_PORT);
     destructor Destroy; override;
     procedure StopServer;
+    procedure NotifyPortSize(AWidth, AHeight: Integer);
   end;
 
 implementation
@@ -189,7 +195,6 @@ begin
 end;
 
 { TGfxReceiverThread }
-
 constructor TGfxReceiverThread.Create(ADisplayFile: TDisplayFile; APort: Word);
 begin
   inherited Create(True);
@@ -198,12 +203,16 @@ begin
   FPort := APort;
   FServer := nil;
   FActiveStream := nil;
+  FStreamLock := TCriticalSection.Create;
   FClientBuf := '';
+  FCurrentWidth := 680;
+  FCurrentHeight := 511;
 end;
 
 destructor TGfxReceiverThread.Destroy;
 begin
   StopServer;
+  FStreamLock.Free;
   inherited Destroy;
 end;
 
@@ -225,6 +234,32 @@ begin
     except
     end;
     FServer := nil;
+  end;
+end;
+
+procedure TGfxReceiverThread.WritePortSizeLocked;
+var
+  Msg: RawByteString;
+begin
+  if FActiveStream = nil then
+    Exit;
+  Msg := Format('{"jsonrpc":"2.0","method":"gfx.portsize","params":{"width":%d,"height":%d}}'#10,
+    [FCurrentWidth, FCurrentHeight]);
+  try
+    FActiveStream.Write(Msg[1], Length(Msg));
+  except
+  end;
+end;
+
+procedure TGfxReceiverThread.NotifyPortSize(AWidth, AHeight: Integer);
+begin
+  FStreamLock.Acquire;
+  try
+    FCurrentWidth := AWidth;
+    FCurrentHeight := AHeight;
+    WritePortSizeLocked;
+  finally
+    FStreamLock.Release;
   end;
 end;
 
@@ -314,7 +349,14 @@ var
   BytesRead, NLPos: Integer;
   LineStr: string;
 begin
-  FActiveStream := Data;
+  FStreamLock.Acquire;
+  try
+    FActiveStream := Data;
+    WritePortSizeLocked; // 接続直後に現在のキャンバスサイズをプッシュ
+  finally
+    FStreamLock.Release;
+  end;
+
   FClientBuf := '';
   try
     while not Terminated do
@@ -337,9 +379,13 @@ begin
       end;
     end;
   finally
-    FActiveStream := nil;
-    // TODO: SEGV NEXT LINE
-    Data.Free;
+    FStreamLock.Acquire;
+    try
+      FActiveStream := nil;
+    finally
+      FStreamLock.Release;
+    end;
+    Data.Free; // TODO: FIX SEGV POINT HEARE
   end;
 end;
 
