@@ -35,3 +35,6 @@ lib/
 
 # Application executable for Windows
 /*.exe
+
+/repomix-hoge.*
+/.envrc

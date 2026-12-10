@@ -10,8 +10,6 @@ uses
   Forms,
   UMainForm,
   UOptionsForm,
-  UDocument,
-  UWorldView,
   UGraphicTools,
   UGraphicCore;
 
