@@ -7,7 +7,9 @@ unit UDisplayFile;
 interface
 
 uses
-  Classes, SysUtils, Graphics, SyncObjs, ssockets, fpjson, jsonparser;
+  Classes, SysUtils, Graphics,
+  SyncObjs, Sockets, ssockets,
+  fpjson, jsonparser;
 
 const
   GFX_LISTEN_PORT = 19800;
@@ -80,6 +82,9 @@ type
   end;
 
 implementation
+
+uses
+  unixtype;
 
 { TDisplayFile }
 
@@ -217,24 +222,44 @@ begin
 end;
 
 procedure TGfxReceiverThread.StopServer;
+var
+  S: TSocketStream;
+  Srv: TInetServer;
+  ShutResult: cint;
 begin
-  if FActiveStream <> nil then
+  // 1. クライアント接続中のソケットをshutdownしてData.Readのブロックを開放
+  S := nil;
+  FStreamLock.Acquire;
+  try
+    S := FActiveStream;
+  finally
+    FStreamLock.Release;
+  end;
+
+  ShutResult := 0;
+  if S <> nil then
   begin
     try
-      FActiveStream.Free;
+      ShutResult := fpshutdown(S.Handle, SHUT_RDWR);
     except
     end;
-    FActiveStream := nil;
   end;
-  if FServer <> nil then
+  if ShutResult <> 0 then
+    WriteLn(Format('client fpshutdown = %d', [ShutResult]));
+
+  // 2. 待ち受けサーバーソケットをshutdownしてStartAccepting (accept) を即座に解除
+  ShutResult := 0;
+  Srv := FServer;
+  if Srv <> nil then
   begin
     try
-      FServer.StopAccepting(True);
-      FServer.Free;
+      Srv.StopAccepting(True);
+      ShutResult := fpshutdown(Srv.Socket, SHUT_RDWR);
     except
     end;
-    FServer := nil;
   end;
+  if ShutResult <> 0 then
+    WriteLn(Format('server fpshutdown = %d', [ShutResult]));
 end;
 
 procedure TGfxReceiverThread.WritePortSizeLocked;
@@ -385,7 +410,7 @@ begin
     finally
       FStreamLock.Release;
     end;
-    Data.Free; // TODO: FIX SEGV POINT HEARE
+    Data.Free;
   end;
 end;
 
@@ -398,6 +423,15 @@ begin
     FServer.StartAccepting;
   except
     // ポート競合や終了時の例外を安全に吸収
+  end;
+
+  if FServer <> nil then
+  begin
+    try
+      FServer.Free;
+    except
+    end;
+    FServer := nil;
   end;
 end;
 
