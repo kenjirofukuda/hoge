@@ -7,8 +7,9 @@ interface
 uses
   Classes, SysUtils, Types, UGraphicDocument,
   Forms, Controls, Menus, ExtCtrls, ComCtrls, Graphics,
-  Dialogs, LCLIntf, ActnList, UGraphicEnvirons, UGraphicView, UGraphicCore,
-  UOptionsForm, UDisplayFile;
+  Dialogs, LCLType, LCLIntf, ActnList, BGRABitmap,
+  UGraphicEnvirons, UGraphicView, UGraphicCore,
+  UOptionsForm, UDisplayFile, UTtyOverlay;
 
 type
   { TMainForm }
@@ -86,6 +87,9 @@ type
 
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure FormUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
+
     procedure GraphicViewMouseMove(Sender: TObject; Shift: TShiftState;
       X, Y: integer);
     procedure GraphicViewResize(Sender: TObject);
@@ -103,7 +107,16 @@ type
     FDevicePaintBox: TPaintBox;
     FFgColor: TColor;
     FBgColor: TColor;
-    
+
+    { tty フィールド }
+    FTty: TTtyOverlayBuffer;
+    FTtyIntensity: byte;
+    FTtyIdleTicks: integer;
+    FCellW, FCellH: integer;
+    FLastMouseH, FLastMouseV: integer;
+    FTtyLayer: TBGRABitmap;
+    FInputLine: string;
+
     procedure DocumentChange(Sender: TObject);
     procedure UpdateMouseStatus(H, V: integer);
 
@@ -112,7 +125,10 @@ type
     procedure GfxTimerTick(Sender: TObject);
     procedure DevicePaintBoxPaint(Sender: TObject);
     procedure DevicePaintBoxResize(Sender: TObject);
-
+    procedure UpdateTtyTopLine;
+    procedure EnsureTtyLayerSize;
+    procedure RenderInputLine;
+    procedure WakeTtyOverlay;
   end;
 
 
@@ -121,8 +137,6 @@ var
 
 implementation
 
-uses
-  LCLType;
 
   {$R *.lfm}
 
@@ -135,7 +149,7 @@ begin
   FGraphicView := TGraphicView.Create(self);
   FGraphicDrawer := TGraphicDrawer.Create(FGraphicView.Viewport);
   FDocument.OnChange := @DocumentChange;
-
+  FTtyLayer := TBGRABitmap.Create;
   with FGraphicView do
   begin
     Document := FDocument;
@@ -182,12 +196,12 @@ begin
   FGfxReceiver := TGfxReceiverThread.Create(FDisplayFile, GFX_LISTEN_PORT);
   FGfxReceiver.NotifyPortSize(FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight);
   FGfxReceiver.Start;
-  
+
   FGfxTimer := TTimer.Create(Self);
   FGfxTimer.Interval := 16; // 16ms 間隔で未描画レコードを消化
   FGfxTimer.OnTimer := @GfxTimerTick;
   FGfxTimer.Enabled := True;
-  
+
   {$IFNDEF DARWIN}
   UndoAction.ShortCut := ShortCut(VK_Z, [ssCtrl]);
   RedoAction.ShortCut := ShortCut(VK_Z, [ssShift, ssCtrl]);
@@ -197,6 +211,8 @@ begin
   {$ELSE}
   ClearAction.ShortCut := ShortCut(VK_BACK, [ssMeta]);
   {$ENDIF}
+  KeyPreview := True;
+
 end;
 
 
@@ -212,10 +228,10 @@ begin
     FGfxReceiver.WaitFor;
     FreeAndNil(FGfxReceiver);
   end;
-
+  FreeAndNil(FTtyLayer);
   FreeAndNil(FDisplayFile);
   FreeAndNil(FDeviceBitmap);
-  
+
   FDocument.SaveToDefault;
   FreeAndNil(FGraphicDrawer);
   FreeAndNil(FDocument);
@@ -481,22 +497,72 @@ begin
     theUpdated := True;
   end;
 
+  // Generated: 2026-12-11T17:33:00+09:00
+  // GUID: 5d4c2a9e-8b1f-4e7a-9c3b-1f6d8a2e3c15
+  TtyPending := FDisplayFile.FetchPendingTtyCommands(64);
+  if (FTty <> nil) and (Length(TtyPending) > 0) then
+  begin
+    for i := 0 to High(TtyPending) do
+    begin
+      case TtyPending[i].Kind of
+        tcOut:
+          FTty.WriteStreamText(TtyPending[i].Text);
+        tcGoto:
+          begin
+            TargetCol := TtyPending[i].Col;
+            TargetRow := TtyPending[i].Row;
+            if TargetCol < 0 then
+              TargetCol := FTty.CursorCol;
+            if TargetRow < 0 then
+              TargetRow := FTty.CursorRow;
+            FTty.GotoXY(TargetCol, TargetRow);
+          end;
+      end;
+    end;
+    WakeTtyOverlay;
+    theUpdated := True;
+  end;
+
   if theUpdated and (FDevicePaintBox <> nil) then
   begin
     FDevicePaintBox.Invalidate;
     FDevicePaintBox.Update;
   end;
+  UpdateTtyTopLine;
+end;
+
+// GUID: 2e9a4c1b-7d3f-4b8a-8c6e-5f1d9a2e4c82
+procedure TMainForm.UpdateTtyTopLine;
+var
+  Line: string;
+begin
+  if FTty = nil then
+    Exit;
+  Line := Format('%-80s', [
+    Format(' %s  H:%4d V:%4d  W:%4d H:%4d', [
+      FormatDateTime('hh:nn:ss', Now),
+      FLastMouseH, FLastMouseV,
+      FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight])]);
+  FTty.WriteAt(0, 0, Line, True);
 end;
 
 procedure TMainForm.DevicePaintBoxPaint(Sender: TObject);
 begin
-  if (FDeviceBitmap <> nil) and (FDevicePaintBox <> nil) then
-    FDevicePaintBox.Canvas.Draw(0, 0, FDeviceBitmap);
+  if (FDeviceBitmap = nil) or (FDevicePaintBox = nil) then
+    Exit;
+  FDevicePaintBox.Canvas.Draw(0, 0, FDeviceBitmap);
+  if (FTty <> nil) and (FTtyLayer <> nil) then
+  begin
+    FTty.DrawToBgra(FTtyLayer, FCellW, FCellH,
+      FTtyIntensity, FTtyIntensity > 120);
+    FTtyLayer.Draw(FDevicePaintBox.Canvas, 0, 0, False);
+  end;
 end;
 
 procedure TMainForm.DevicePaintBoxResize(Sender: TObject);
 begin
   EnsureDeviceBitmapSize;
+  EnsureTtyLayerSize;
   if FDevicePaintBox <> nil then
   begin
     if FGfxReceiver <> nil then
@@ -505,6 +571,95 @@ begin
     StatusBar.SimpleText := Format('W: %4d, H: %4d',
       [FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight]);
   end;
+end;
+
+// Generated: 2026-12-11T14:52:00+09:00
+// GUID: 6d1f8a3c-2b4e-4a9c-8e5f-7b2d1a9c4e74
+procedure TMainForm.EnsureTtyLayerSize;
+var
+  W, H: integer;
+begin
+  if (FTtyLayer = nil) or (FDevicePaintBox = nil) then
+    Exit;
+  W := FDevicePaintBox.ClientWidth;
+  H := FDevicePaintBox.ClientHeight;
+  if W < 1 then
+    W := 1;
+  if H < 1 then
+    H := 1;
+  if (FTtyLayer.Width <> W) or (FTtyLayer.Height <> H) then
+    FTtyLayer.SetSize(W, H);
+  FTtyLayer.FontName := 'Iosevka';
+  FTtyLayer.FontHeight := FCellH;
+end;
+
+// Generated: 2026-12-11T15:09:00+09:00
+// GUID: 8d3c1a9e-4b7f-4e2a-9c6b-5f1d2a8e3c83
+procedure TMainForm.RenderInputLine;
+var
+  PromptLine: string;
+begin
+  if FTty = nil then
+    Exit;
+  PromptLine := Format('%-80s', ['? ' + FInputLine]);
+  FTty.WriteAt(0, FTty.Rows - 1, PromptLine, True);
+  FTty.GotoXY(2 + Length(FInputLine), FTty.Rows - 1);
+end;
+
+procedure TMainForm.WakeTtyOverlay;
+begin
+  FTtyIntensity := 200;
+  FTtyIdleTicks := 0;
+end;
+
+procedure TMainForm.FormKeyDown(Sender: TObject; var Key: word;
+  Shift: TShiftState);
+begin
+  if (Key = VK_X) and (Shift = [ssCtrl]) then
+  begin
+    WakeTtyOverlay;
+    if FGfxReceiver <> nil then
+      FGfxReceiver.SendTtyInterrupt;
+    Key := 0;
+    Exit;
+  end;
+
+  if Key = VK_BACK then
+  begin
+    WakeTtyOverlay;
+    if Length(FInputLine) > 0 then
+      Delete(FInputLine, Length(FInputLine), 1);
+    RenderInputLine;
+    FDevicePaintBox.Invalidate;
+    Key := 0;
+    Exit;
+  end;
+
+  if Key = VK_RETURN then
+  begin
+    WakeTtyOverlay;
+    if FTty <> nil then
+      FTty.WriteStreamText('? ' + FInputLine + #13#10);
+    if FGfxReceiver <> nil then
+      FGfxReceiver.SendTtyInput(FInputLine);
+    FInputLine := '';
+    RenderInputLine;
+    FDevicePaintBox.Invalidate;
+    Key := 0;
+  end;
+end;
+
+// Generated: 2026-12-11T15:09:00+09:00
+// GUID: 5a7e2c1b-9d3f-4b8a-8e6c-1f4d9a2e7c84
+procedure TMainForm.FormUTF8KeyPress(Sender: TObject; var UTF8Key: TUTF8Char);
+begin
+  if (Length(UTF8Key) = 1) and (Ord(UTF8Key[1]) < 32) then
+    Exit;
+  WakeTtyOverlay;
+  FInputLine := FInputLine + UTF8Key;
+  RenderInputLine;
+  FDevicePaintBox.Invalidate;
+  UTF8Key := '';
 end;
 
 end.

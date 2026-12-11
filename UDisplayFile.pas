@@ -14,7 +14,24 @@ uses
 const
   GFX_LISTEN_PORT = 19800;
 
+// Generated: 2026-12-11T17:33:00+09:00
+// GUID: 4a8e2c1b-7d3f-4a9e-8b5c-1f6d9a2e3c11
 type
+  TTtyCmdKind = (
+    tcOut,
+    tcGoto
+  );
+
+  {@abstract(TTY オーバーレイ向けの1コマンド)}
+  TTtyCommand = record
+    Kind: TTtyCmdKind;
+    Text: string;
+    Col: integer;
+    Row: integer;
+  end;
+
+  TTtyCommandArray = array of TTtyCommand;
+
   TDisplayCmdKind = (
     dcClear,
     dcColor,
@@ -42,6 +59,8 @@ type
     FReadCursor: Integer;
     FCurrentGeneration: LongInt;
     FNeedFullClear: Boolean;
+    FTtyQueue: TTtyCommandArray;
+
   public
     constructor Create;
     destructor Destroy; override;
@@ -52,6 +71,11 @@ type
 
     {@abstract(現在世代の未描画レコードを最大 MaxCount 件取り出す)}
     function FetchPendingRecords(MaxCount: Integer; out OutClearCanvas: Boolean): TDisplayRecordArray;
+
+    // Generated: 2026-12-11T17:33:00+09:00
+    // GUID: 9c3e1a7b-5d2f-4e8a-8b6c-2f4d9a1e3c12
+    procedure AppendTtyCommand(const ACmd: TTtyCommand);
+    function FetchPendingTtyCommands(MaxCount: integer): TTtyCommandArray;
 
     property CurrentGeneration: LongInt read FCurrentGeneration;
   end;
@@ -79,7 +103,12 @@ type
     destructor Destroy; override;
     procedure StopServer;
     procedure NotifyPortSize(AWidth, AHeight: Integer);
+    // Generated: 2026-12-11T15:09:00+09:00
+    // GUID: 6e1a9c4b-3d7f-4a2e-8b5c-1f9d2a7e4c81
+    procedure SendTtyInput(const AText: string);
+    procedure SendTtyInterrupt;
   end;
+
 
 implementation
 
@@ -199,6 +228,51 @@ begin
   end;
 end;
 
+// Generated: 2026-12-11T17:33:00+09:00
+// GUID: 2f7a9c4b-1d8e-4a3e-9c6b-5d1f8a2e3c13
+procedure TDisplayFile.AppendTtyCommand(const ACmd: TTtyCommand);
+var
+  Len: integer;
+begin
+  FLock.Acquire;
+  try
+    Len := Length(FTtyQueue);
+    SetLength(FTtyQueue, Len + 1);
+    FTtyQueue[Len] := ACmd;
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TDisplayFile.FetchPendingTtyCommands(MaxCount: integer): TTtyCommandArray;
+var
+  Avail, TakeCnt, Remain, i: integer;
+begin
+  Result := nil;
+  FLock.Acquire;
+  try
+    Avail := Length(FTtyQueue);
+    if Avail <= 0 then
+      Exit;
+
+    if (MaxCount > 0) and (Avail > MaxCount) then
+      TakeCnt := MaxCount
+    else
+      TakeCnt := Avail;
+
+    SetLength(Result, TakeCnt);
+    for i := 0 to TakeCnt - 1 do
+      Result[i] := FTtyQueue[i];
+
+    Remain := Avail - TakeCnt;
+    for i := 0 to Remain - 1 do
+      FTtyQueue[i] := FTtyQueue[TakeCnt + i];
+    SetLength(FTtyQueue, Remain);
+  finally
+    FLock.Release;
+  end;
+end;
+
 { TGfxReceiverThread }
 constructor TGfxReceiverThread.Create(ADisplayFile: TDisplayFile; APort: Word);
 begin
@@ -297,6 +371,7 @@ var
   Rec: TDisplayRecord;
   RgbaArr, CoordsArr: TJSONArray;
   R, G, B, A, i: Integer;
+  TtyCmd: TTtyCommand;
 begin
   if Trim(ALine) = '' then
     Exit;
@@ -361,7 +436,26 @@ begin
           Rec.Coords[i] := CoordsArr.Integers[i];
         FDisplayFile.AppendRecord(Rec);
       end;
+    end
+    // Generated: 2026-12-11T17:33:00+09:00
+    // GUID: 7b1e8a4c-3d9f-4e2a-9c5d-6f2b1a8e3c14
+    else if MthdName = 'tty.out' then
+    begin
+      FillChar(TtyCmd, SizeOf(TtyCmd), 0);
+      TtyCmd.Kind := tcOut;
+      TtyCmd.Text := Params.Get('data', '');
+      if TtyCmd.Text <> '' then
+        FDisplayFile.AppendTtyCommand(TtyCmd);
+    end
+    else if MthdName = 'tty.goto' then
+    begin
+      FillChar(TtyCmd, SizeOf(TtyCmd), 0);
+      TtyCmd.Kind := tcGoto;
+      TtyCmd.Col := Params.Get('col', -1);
+      TtyCmd.Row := Params.Get('row', -1);
+      FDisplayFile.AppendTtyCommand(TtyCmd);
     end;
+
   except
     // 不正なJSON行は読み飛ばして受信を継続
   end;
@@ -432,6 +526,56 @@ begin
     except
     end;
     FServer := nil;
+  end;
+end;
+
+// Generated: 2026-12-11T15:09:00+09:00
+// GUID: 2b8f4a1e-6c3d-4e9a-9f5b-3d1c7a8e2f82
+procedure TGfxReceiverThread.SendTtyInput(const AText: string);
+var
+  RootObj, ParamsObj: TJSONObject;
+  Msg: RawByteString;
+begin
+  RootObj := TJSONObject.Create;
+  try
+    ParamsObj := TJSONObject.Create;
+    ParamsObj.Add('text', AText);
+    RootObj.Add('jsonrpc', '2.0');
+    RootObj.Add('method', 'tty.input');
+    RootObj.Add('params', ParamsObj);
+    Msg := RootObj.AsJSON + #10;
+  finally
+    RootObj.Free;
+  end;
+
+  FStreamLock.Acquire;
+  try
+    if FActiveStream = nil then
+      Exit;
+    try
+      FActiveStream.Write(Msg[1], Length(Msg));
+    except
+    end;
+  finally
+    FStreamLock.Release;
+  end;
+end;
+
+procedure TGfxReceiverThread.SendTtyInterrupt;
+var
+  Msg: RawByteString;
+begin
+  Msg := '{"jsonrpc":"2.0","method":"tty.interrupt","params":{}}'#10;
+  FStreamLock.Acquire;
+  try
+    if FActiveStream = nil then
+      Exit;
+    try
+      FActiveStream.Write(Msg[1], Length(Msg));
+    except
+    end;
+  finally
+    FStreamLock.Release;
   end;
 end;
 

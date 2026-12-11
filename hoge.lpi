@@ -18,7 +18,7 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <AutoIncrementBuild Value="True"/>
-      <BuildNr Value="8"/>
+      <BuildNr Value="13"/>
       <Attributes pvaDebug="True"/>
       <StringTable CompanyName="hoge Inc." ProductName="Hoge"/>
     </VersionInfo>
@@ -34,13 +34,16 @@
         <Mode0 Name="default"/>
       </Modes>
     </RunParams>
-    <RequiredPackages Count="2">
+    <RequiredPackages Count="3">
       <Item1>
-        <PackageName Value="kf_worldview"/>
+        <PackageName Value="BGRABitmapPack"/>
       </Item1>
       <Item2>
-        <PackageName Value="LCL"/>
+        <PackageName Value="kf_worldview"/>
       </Item2>
+      <Item3>
+        <PackageName Value="LCL"/>
+      </Item3>
     </RequiredPackages>
     <Units Count="9">
       <Unit0>
@@ -55,34 +58,34 @@
         <ResourceBaseClass Value="Form"/>
       </Unit1>
       <Unit2>
-        <Filename Value="README.md"/>
+        <Filename Value="UGraphicDocument.pp"/>
         <IsPartOfProject Value="True"/>
       </Unit2>
       <Unit3>
-        <Filename Value="UGraphicDocument.pp"/>
+        <Filename Value="UGraphicView.pp"/>
         <IsPartOfProject Value="True"/>
       </Unit3>
       <Unit4>
-        <Filename Value="UGraphicView.pp"/>
+        <Filename Value="UGraphicEnvirons.pp"/>
         <IsPartOfProject Value="True"/>
       </Unit4>
       <Unit5>
-        <Filename Value="UGraphicEnvirons.pp"/>
+        <Filename Value="UGraphicTools.pp"/>
         <IsPartOfProject Value="True"/>
       </Unit5>
       <Unit6>
-        <Filename Value="UGraphicTools.pp"/>
-        <IsPartOfProject Value="True"/>
-      </Unit6>
-      <Unit7>
         <Filename Value="UOptionsForm.pas"/>
         <IsPartOfProject Value="True"/>
         <ComponentName Value="OptionsForm"/>
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
+      </Unit6>
+      <Unit7>
+        <Filename Value="UGraphicCore.pp"/>
+        <IsPartOfProject Value="True"/>
       </Unit7>
       <Unit8>
-        <Filename Value="UGraphicCore.pp"/>
+        <Filename Value="UTtyOverlay.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit8>
     </Units>
