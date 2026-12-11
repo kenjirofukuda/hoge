@@ -1,0 +1,57 @@
+#+title: hoge
+#+author: kenjirofukuda@gmail.com
+#+options: toc:nil num:nil ^:nil ^:{}
+#+HTML_HEAD_EXTRA: <style> .figure p {text-align: left;}</style>
+#+HTML_HEAD_EXTRA: <script src="https://cdn.jsdelivr.net/npm/mermaid@12/dist/mermaid.min.js"></script>
+#+HTML_HEAD: <link rel="stylesheet" type="text/css" href="https://gongzhitaao.org/orgcss/org.css"/>
+
+* 概要
+Lazarus 学習用アプリケーション
+現在は、cgpl2-pas のグラフィックス領域を担っている。
+
+* 要件
+- Free Pascal 3.0.2 or later. 
+- Lazurus 1.6.4 or later.
+
+* Changes
+latest change at first.
+
+- add: [Debug][Options ...] for Graphic UI color chooser.
+- add: [Edit][Select All], [Deselect All]
+- change: [Edit][Clear All] -> [Clear]
+- implement [View][Fit]
+- implement [Debug][Show Extent bounds]
+- implement [Debug][Show Axis line]
+- update menu status [Edit][Clear All]
+- enable middle button view move.
+- enable wheel zooming.
+- support world view port.
+- add dependent. [BGRABitmap](https://github.com/bgrabitmap/bgrabitmap) .
+- implement [Edit][Clear All]
+- show local mouse position on status bar.
+- show paint canvas size on status bar.
+- points save on quit and load on startup.
+- mark circle at click position.
+
+* 拡張
+** TODO ttyエミュレーターレイヤーのオーバーレイ
+
+* 拡張（これまで）
+- Viewing
+  - zooming limit for safety.
+
+- Element Kind
+  - Segment
+
+- Data Exchange
+  - format variation.
+    - csv (current) 
+    - json
+    - dxf
+  - [File][Save As...]. save at any location.
+  - AppConfigDir (current) 
+
+- Unit Test
+
+* BUGS
+
