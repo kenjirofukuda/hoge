@@ -13,6 +13,8 @@ object MainForm: TMainForm
   LCLVersion = '4.8.0.0'
   OnCreate = FormCreate
   OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
+  OnUTF8KeyPress = FormUTF8KeyPress
   object StatusBar: TStatusBar
     Left = 0
     Height = 25

@@ -25,6 +25,7 @@ type
     FBright: boolean;
     FScrollTop: integer;
     FCells: array of TTtyCell;
+    FScrollBottom: integer;
     function CellIndex(ACol, ARow: integer): integer;
     procedure ScrollBodyUp;
     procedure AdvanceCursor;
@@ -40,10 +41,17 @@ type
     procedure WriteStreamText(const AStr: string);
     procedure DrawToCanvas(ACanvas: TCanvas; ACellW, ACellH: integer;
       AIntensity: byte; AShowCursor: boolean);
-    // Generated: 2026-12-11T14:52:00+09:00
-    // GUID: 8a3f1c9e-4b2d-4e7a-9c5f-2d6b1a8e4c72
+
+    // Generated: 2026-12-11T20:31:00+09:00
     procedure DrawToBgra(ALayer: TBGRABitmap; ACellW, ACellH: integer;
-      ABgAlpha: byte; AShowCursor: boolean);
+      ABgAlpha: byte; AShowCursor: boolean; ACaretCol, ACaretRow: integer);
+
+    // Generated: 2026-12-11T18:27:00+09:00
+    // GUID: 4f2a8c1e-7b3d-4e9a-9c5f-1d6b8a2e3c21
+    procedure SetScrollRegion(ATop, ABottom: integer);
+    property ScrollTop: integer read FScrollTop;
+    property ScrollBottom: integer read FScrollBottom;
+    procedure ClearScrollRegion;
 
     property Cols: integer read FCols;
     property Rows: integer read FRows;
@@ -65,8 +73,7 @@ var
 begin
   BgRgb := ColorToRGB(ABg);
   FgRgb := ColorToRGB(AFg);
-  Result := RGBToColor(
-    BlendChannel(Red(BgRgb), Red(FgRgb), Alpha),
+  Result := RGBToColor(BlendChannel(Red(BgRgb), Red(FgRgb), Alpha),
     BlendChannel(Green(BgRgb), Green(FgRgb), Alpha),
     BlendChannel(Blue(BgRgb), Blue(FgRgb), Alpha));
 end;
@@ -78,7 +85,24 @@ begin
   FRows := ARows;
   FScrollTop := 1;
   SetLength(FCells, FCols * FRows);
+  // Generated: 2026-12-11T18:27:00+09:00
+  // GUID: 8a1e4c9b-3d5f-4a2e-8b6c-2f7d1a9e3c22
+  SetScrollRegion(1, FRows - 2);
   ClearAll;
+end;
+
+procedure TTtyOverlayBuffer.SetScrollRegion(ATop, ABottom: integer);
+begin
+  if ATop < 0 then
+    ATop := 0;
+  if ATop >= FRows then
+    ATop := FRows - 1;
+  if ABottom < ATop then
+    ABottom := ATop;
+  if ABottom >= FRows then
+    ABottom := FRows - 1;
+  FScrollTop := ATop;
+  FScrollBottom := ABottom;
 end;
 
 function TTtyOverlayBuffer.CellIndex(ACol, ARow: integer): integer;
@@ -96,7 +120,7 @@ begin
     FCells[i].Bright := False;
   end;
   FCursorCol := 0;
-  FCursorRow := FScrollTop;
+  FCursorRow := FScrollBottom;
   FBright := False;
 end;
 
@@ -141,16 +165,29 @@ begin
   end;
 end;
 
+// Generated: 2026-12-11T18:27:00+09:00
+// GUID: 2c7d9a4b-1e8f-4a3e-9c6b-5d1f8a2e3c23
+procedure TTtyOverlayBuffer.ClearScrollRegion;
+var
+  R, C: integer;
+begin
+  for R := FScrollTop to FScrollBottom do
+    for C := 0 to FCols - 1 do
+      PutCell(C, R, ' ', False);
+  FCursorCol := 0;
+  FCursorRow := FScrollBottom;
+end;
+
 procedure TTtyOverlayBuffer.ScrollBodyUp;
 var
   R, C: integer;
 begin
-  for R := FScrollTop to FRows - 2 do
+  for R := FScrollTop to FScrollBottom - 1 do
     for C := 0 to FCols - 1 do
       FCells[CellIndex(C, R)] := FCells[CellIndex(C, R + 1)];
   for C := 0 to FCols - 1 do
-    PutCell(C, FRows - 1, ' ', False);
-  FCursorRow := FRows - 1;
+    PutCell(C, FScrollBottom, ' ', False);
+  FCursorRow := FScrollBottom;
 end;
 
 procedure TTtyOverlayBuffer.AdvanceCursor;
@@ -160,17 +197,21 @@ begin
     Exit;
   FCursorCol := 0;
   Inc(FCursorRow);
-  if FCursorRow >= FRows then
+  if FCursorRow > FScrollBottom then
     ScrollBodyUp;
 end;
 
 procedure TTtyOverlayBuffer.WriteStreamChar(const ACh: string);
 begin
-  if ACh = #13 then begin FCursorCol := 0; Exit; end;
+  if ACh = #13 then
+  begin
+    FCursorCol := 0;
+    Exit;
+  end;
   if ACh = #10 then
   begin
     Inc(FCursorRow);
-    if FCursorRow >= FRows then
+    if FCursorRow > FScrollBottom then
       ScrollBodyUp;
     Exit;
   end;
@@ -181,8 +222,22 @@ begin
     PutCell(FCursorCol, FCursorRow, ' ', False);
     Exit;
   end;
-  if ACh = #31 then begin FBright := True; Exit; end;   // <BRON>
-  if ACh = #30 then begin FBright := False; Exit; end;  // <BROFF>
+  // Generated: 2026-12-11T20:31:00+09:00
+  if FCursorRow < FScrollTop then
+    FCursorRow := FScrollTop;
+  if FCursorRow > FScrollBottom then
+    FCursorRow := FScrollBottom;
+
+  if ACh = #31 then
+  begin
+    FBright := True;
+    Exit;
+  end;   // <BRON>
+  if ACh = #30 then
+  begin
+    FBright := False;
+    Exit;
+  end;  // <BROFF>
   PutCell(FCursorCol, FCursorRow, ACh, FBright);
   AdvanceCursor;
 end;
@@ -221,10 +276,10 @@ begin
     ACanvas.TextOut(FCursorCol * ACellW, FCursorRow * ACellH, '_');
 end;
 
-// Generated: 2026-12-11T14:52:00+09:00
-// GUID: 3c7e9a1b-5d2f-4a8e-8b6c-1f4d9a2e3c73
+// Generated: 2026-12-11T20:31:00+09:00
 procedure TTtyOverlayBuffer.DrawToBgra(ALayer: TBGRABitmap;
-  ACellW, ACellH: integer; ABgAlpha: byte; AShowCursor: boolean);
+  ACellW, ACellH: integer; ABgAlpha: byte; AShowCursor: boolean;
+  ACaretCol, ACaretRow: integer);
 var
   R, C, TxtAlpha, TopAlpha: integer;
   Cell: TTtyCell;
@@ -258,14 +313,16 @@ begin
         ALayer.TextOut(C * ACellW, R * ACellH, Cell.Ch, NormalCol);
     end;
 
-  if AShowCursor then
+  // Generated: 2026-12-11T20:31:00+09:00
+  if AShowCursor and (ACaretCol >= 0) and (ACaretRow >= 0) then
     ALayer.FillRect(
-      FCursorCol * ACellW,
-      FCursorRow * ACellH,
-      (FCursorCol + 1) * ACellW,
-      (FCursorRow + 1) * ACellH,
+      ACaretCol * ACellW,
+      ACaretRow * ACellH,
+      (ACaretCol + 1) * ACellW,
+      (ACaretRow + 1) * ACellH,
       CCursorCol,
       dmDrawWithTransparency);
+
 end;
 
 end.

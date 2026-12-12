@@ -129,6 +129,10 @@ type
     procedure EnsureTtyLayerSize;
     procedure RenderInputLine;
     procedure WakeTtyOverlay;
+    // Generated: 2026-12-11T20:03:00+09:00
+    // GUID: 4e8a1c9b-3d7f-4a2e-9c5b-6f1d2a8e3c41
+    procedure InitTtyOverlay;
+
   end;
 
 
@@ -138,9 +142,9 @@ var
 implementation
 
 
-  {$R *.lfm}
+{$R *.lfm}
 
-  { TMainForm }
+{ TMainForm }
 
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
@@ -189,8 +193,13 @@ begin
     OnMouseMove := @GraphicViewMouseMove;
   end;
 
+  // Generated: 2026-12-11T20:42:00+09:00
+  // GUID: 4a9c2e1b-7d3f-4b8a-8c6e-5f1d9a2e3c51
   EnsureDeviceBitmapSize;
   ClearDeviceBitmap;
+  InitTtyOverlay;
+  EnsureTtyLayerSize;
+
 
   FDisplayFile := TDisplayFile.Create;
   FGfxReceiver := TGfxReceiverThread.Create(FDisplayFile, GFX_LISTEN_PORT);
@@ -228,6 +237,9 @@ begin
     FGfxReceiver.WaitFor;
     FreeAndNil(FGfxReceiver);
   end;
+  // Generated: 2026-12-11T20:03:00+09:00
+  // GUID: 9a3e1c7b-5d2f-4a8e-8b6c-2f4d1a9e3c44
+  FreeAndNil(FTty);
   FreeAndNil(FTtyLayer);
   FreeAndNil(FDisplayFile);
   FreeAndNil(FDeviceBitmap);
@@ -375,6 +387,8 @@ procedure TMainForm.GraphicViewMouseMove(Sender: TObject; Shift: TShiftState;
   X, Y: integer);
 begin
   UpdateMouseStatus(X, Y);
+  FLastMouseH := X;
+  FLastMouseV := Y;
 end;
 
 
@@ -421,7 +435,7 @@ end;
 
 procedure TMainForm.EnsureDeviceBitmapSize;
 var
-  W, H: Integer;
+  W, H: integer;
   OldBmp: TBitmap;
 begin
   if (FDeviceBitmap = nil) or (FDevicePaintBox = nil) then
@@ -447,12 +461,15 @@ end;
 
 procedure TMainForm.GfxTimerTick(Sender: TObject);
 const
-  RECORDS_PER_TICK = 32; // 1回の16msティックで描画するレコード数（描画過程が視認できる速度）
+  RECORDS_PER_TICK = 32;
+  // 1回の16msティックで描画するレコード数（描画過程が視認できる速度）
 var
   Pending: TDisplayRecordArray;
-  NeedClear, theUpdated: Boolean;
-  i, j, PtCount: Integer;
+  TtyPending: TTtyCommandArray;
+  NeedClear, theUpdated: boolean;
+  i, j, PtCount: integer;
   Rec: TDisplayRecord;
+  TargetCol, TargetRow: integer;
 begin
   if FDisplayFile = nil then
     Exit;
@@ -475,23 +492,23 @@ begin
       Rec := Pending[i];
       case Rec.Kind of
         dcColor:
-          begin
-            if Rec.Target = 'BG' then
-              FBgColor := Rec.Color
-            else
-              FFgColor := Rec.Color;
-          end;
+        begin
+          if Rec.Target = 'BG' then
+            FBgColor := Rec.Color
+          else
+            FFgColor := Rec.Color;
+        end;
         dcLine:
+        begin
+          FDeviceBitmap.Canvas.Pen.Color := FFgColor;
+          PtCount := Length(Rec.Coords) div 2;
+          if PtCount >= 2 then
           begin
-            FDeviceBitmap.Canvas.Pen.Color := FFgColor;
-            PtCount := Length(Rec.Coords) div 2;
-            if PtCount >= 2 then
-            begin
-              FDeviceBitmap.Canvas.MoveTo(Rec.Coords[0], Rec.Coords[1]);
-              for j := 1 to PtCount - 1 do
-                FDeviceBitmap.Canvas.LineTo(Rec.Coords[j * 2], Rec.Coords[j * 2 + 1]);
-            end;
+            FDeviceBitmap.Canvas.MoveTo(Rec.Coords[0], Rec.Coords[1]);
+            for j := 1 to PtCount - 1 do
+              FDeviceBitmap.Canvas.LineTo(Rec.Coords[j * 2], Rec.Coords[j * 2 + 1]);
           end;
+        end;
       end;
     end;
     theUpdated := True;
@@ -508,15 +525,23 @@ begin
         tcOut:
           FTty.WriteStreamText(TtyPending[i].Text);
         tcGoto:
-          begin
-            TargetCol := TtyPending[i].Col;
-            TargetRow := TtyPending[i].Row;
-            if TargetCol < 0 then
-              TargetCol := FTty.CursorCol;
-            if TargetRow < 0 then
-              TargetRow := FTty.CursorRow;
-            FTty.GotoXY(TargetCol, TargetRow);
-          end;
+        begin
+          TargetCol := TtyPending[i].Col;
+          TargetRow := TtyPending[i].Row;
+          if TargetCol < 0 then
+            TargetCol := FTty.CursorCol;
+          if TargetRow < 0 then
+            TargetRow := FTty.CursorRow;
+          // FTty.GotoXY(TargetCol, TargetRow);
+
+          // Generated: 2026-12-11T18:27:00+09:00
+          // GUID: 5d9c2a1e-8b3f-4a7e-9c6b-1f4d8a2e3c25
+          if TargetRow < FTty.ScrollTop then
+            TargetRow := FTty.ScrollTop;
+          if TargetRow > FTty.ScrollBottom then
+            TargetRow := FTty.ScrollBottom;
+          FTty.GotoXY(TargetCol, TargetRow);
+        end;
       end;
     end;
     WakeTtyOverlay;
@@ -538,14 +563,13 @@ var
 begin
   if FTty = nil then
     Exit;
-  Line := Format('%-80s', [
-    Format(' %s  H:%4d V:%4d  W:%4d H:%4d', [
-      FormatDateTime('hh:nn:ss', Now),
-      FLastMouseH, FLastMouseV,
-      FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight])]);
+  Line := Format('%-80s', [Format(' %s  H:%4d V:%4d  W:%4d H:%4d',
+    [FormatDateTime('hh:nn:ss', Now), FLastMouseH, FLastMouseV,
+    FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight])]);
   FTty.WriteAt(0, 0, Line, True);
 end;
 
+// Generated: 2026-12-11T20:31:00+09:00
 procedure TMainForm.DevicePaintBoxPaint(Sender: TObject);
 begin
   if (FDeviceBitmap = nil) or (FDevicePaintBox = nil) then
@@ -554,19 +578,24 @@ begin
   if (FTty <> nil) and (FTtyLayer <> nil) then
   begin
     FTty.DrawToBgra(FTtyLayer, FCellW, FCellH,
-      FTtyIntensity, FTtyIntensity > 120);
+      FTtyIntensity, FTtyIntensity > 120,
+      2 + Length(FInputLine), FTty.Rows - 1);
     FTtyLayer.Draw(FDevicePaintBox.Canvas, 0, 0, False);
   end;
 end;
 
+
 procedure TMainForm.DevicePaintBoxResize(Sender: TObject);
 begin
   EnsureDeviceBitmapSize;
+  // Generated: 2026-12-11T20:03:00+09:00
+  // GUID: 2c9f4a1e-6b3d-4e8a-9f5c-3d1b7a8e4c43
   EnsureTtyLayerSize;
   if FDevicePaintBox <> nil then
   begin
     if FGfxReceiver <> nil then
-      FGfxReceiver.NotifyPortSize(FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight);
+      FGfxReceiver.NotifyPortSize(FDevicePaintBox.ClientWidth,
+        FDevicePaintBox.ClientHeight);
     FDevicePaintBox.Invalidate;
     StatusBar.SimpleText := Format('W: %4d, H: %4d',
       [FDevicePaintBox.ClientWidth, FDevicePaintBox.ClientHeight]);
@@ -603,7 +632,6 @@ begin
     Exit;
   PromptLine := Format('%-80s', ['? ' + FInputLine]);
   FTty.WriteAt(0, FTty.Rows - 1, PromptLine, True);
-  FTty.GotoXY(2 + Length(FInputLine), FTty.Rows - 1);
 end;
 
 procedure TMainForm.WakeTtyOverlay;
@@ -612,8 +640,35 @@ begin
   FTtyIdleTicks := 0;
 end;
 
-procedure TMainForm.FormKeyDown(Sender: TObject; var Key: word;
-  Shift: TShiftState);
+// Generated: 2026-12-11T20:03:00+09:00
+// GUID: 7b2d9a4c-1e8f-4b3a-8c6d-5f1a9e2c7b42
+procedure TMainForm.InitTtyOverlay;
+var
+  CellSz: TSize;
+begin
+  FTtyLayer.FontName := 'Iosevka';
+  FTtyLayer.FontHeight := 18;
+  CellSz := FTtyLayer.TextSize('M');
+  FCellW := CellSz.cx;
+  FCellH := CellSz.cy;
+  if FCellW < 6 then
+    FCellW := 9;
+  if FCellH < 10 then
+    FCellH := 18;
+  Inc(FCellW, 2);
+  Inc(FCellH, 2);
+  FTtyIntensity := 200;
+  FTtyIdleTicks := 0;
+  FInputLine := '';
+  // Generated: 2026-12-11T20:31:00+09:00
+  if FTty = nil then
+    FTty := TTtyOverlayBuffer.Create(80, 25);
+
+  UpdateTtyTopLine;
+  RenderInputLine;
+end;
+
+procedure TMainForm.FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
 begin
   if (Key = VK_X) and (Shift = [ssCtrl]) then
   begin
